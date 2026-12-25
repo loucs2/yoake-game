@@ -1,0 +1,12 @@
+// 初見プレイの記録: 1人(または数人)の遊びを早送りし、何分に何が起きたかを書き出す。 node tools/diary.js [人数] [分] [腕前: slow|mid]
+import { Room } from '../server/engine.js'; import { Bot } from './policy.js'; import { mulberry, hasChoice } from './sim.js'; import { RES, EQ, UP } from '../shared/data.js'; import { fmt } from '../shared/big.js';
+const [, , n = 1, min = 30, skill = 'slow', seed = 11] = process.argv; const opt = skill === 'slow' ? { tap: 3, duty: 0.5, think: 5, bulk: 5 } : {};
+let now = 1.7e12; const t0 = now, R = Room.create('d', 'd', now, Number(seed)), bots = []; for (let i = 0; i < n; i++) { R.addPlayer('p' + i, 't' + i, 'p' + i, now); R.setOnline('p' + i, true, now); bots.push(new Bot(i, mulberry(i + Number(seed)), opt)); }
+let buys = 0, first = 0, wait = 0, lastBig = 0, res = []; const kinds = {}, big = []; const say = (t) => { const m = (now - t0) / 60000; big.push(m); console.log(`${m.toFixed(1).padStart(5)}分 (+${((now - lastBig) / 1000).toFixed(0)}秒) ${t}`); lastBig = now; }; lastBig = now;
+const had = new Set();
+while (now - t0 < min * 60000) { now += 250; R.tick(now); if (!hasChoice(R.s, R.rt, now)) wait += 0.25;
+  bots.forEach((b, i) => { for (const a of b.decide(R.s, R.rt, R.s.players['p' + i], now, 0.25)) { const r = R.act('p' + i, a, now); if (r.ok) { kinds[a.a] = (kinds[a.a] || 0) + 1; if (a.a === 'buy' || a.a === 'up') buys++; if (!first && a.a === 'up') { first = 1; say('最初の強化'); } if (a.a === 'buy' && !had.has(a.id)) { had.add(a.id); say(`初めての設備: ${EQ[a.id].name}`); } } } });
+  for (const f of R.fx) { if (f.k === 'step') say(`修復 ${f.sec + 1}-${f.step + 1}`); if (f.k === 'quest') say('お題達成: ' + f.q.kind); if (f.k === 'section') say(`★区画完了 → ${f.name}`); if (f.k === 'unlock') say(`開く: ${f.name}`); if (f.k === 'voteEnd') say(`投票: ${f.kind} ${f.opt}`); if (f.k === 'eventEnd') say(`イベント: ${f.type} ${Math.round(f.c * 100)}%`); if (f.k === 'beastEnd') say(`獣: ${f.win ? '勝ち' : '逃げられた'}`); if (f.k === 'expEnd') say(`遠征から帰還`); if (f.k === 'triple') kinds.triple = (kinds.triple || 0) + 1; if (f.k === 'recast') say('鋳直し'); if (f.k === 'dawn') say('夜明け'); } R.fx.length = 0;
+  if ((now - t0) % 300000 === 0) { res.push(`${(now - t0) / 60000}分: ${RES.map((k) => fmt(R.rt.rate[k])).join(' / ')} 毎秒、タップ${fmt(R.rt.taps.ore)}(生産${(R.rt.taps.ore.div(R.rt.rate.ore).num() * 1).toFixed(2)}秒ぶん)、購入${buys}回、買えない時間${wait.toFixed(0)}秒`); buys = 0; wait = 0; }
+}
+void UP; console.log(res.join('\n')); console.log(kinds); let g = 0; big.reduce((a, b) => { g = Math.max(g, b - a); return b; }, 0); console.log(`変化のない最長 ${(g * 60).toFixed(0)}秒`);

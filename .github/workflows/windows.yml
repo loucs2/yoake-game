@@ -1,0 +1,55 @@
+# start.bat を本物のWindowsで確かめる。無料枠を使いすぎないよう、起動まわりを変えた時だけ動かす
+name: Windowsでの起動確認
+on:
+  push:
+    paths: ['start.bat', 'start-online.bat', '.github/workflows/windows.yml', 'server/launcher.js', 'server/tunnel.js', 'tools/build.js', 'package.json']
+permissions:
+  contents: read
+jobs:
+  start-bat:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: 日本語・空白・かっこ入りのフォルダにコピー
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $d = "C:\遊び (1)\よあけ 機関"; New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item -Recurse -Path * -Destination $d; node -v
+      - name: start.bat で準備・起動・応答
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:NO_OPEN = '1'; $env:YOAKE_NOPAUSE = '1'; $d = "C:\遊び (1)\よあけ 機関"
+          foreach ($i in 1, 2) {
+            $p = Start-Process cmd.exe -ArgumentList '/c', 'start.bat' -WorkingDirectory $d -RedirectStandardOutput "$env:TEMP\out$i.txt" -PassThru -NoNewWindow
+            $ok = $false; for ($k = 0; $k -lt 90; $k++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://localhost:3000/api/info -TimeoutSec 2; if ($r.game -eq 'yoake-kikan') { $ok = $true; break } } catch {} }
+            Get-Content "$env:TEMP\out$i.txt" -Encoding utf8
+            if ($ok) { "起動 $i 回目: $k 秒"; $t = Measure-Command { $w = Invoke-WebRequest http://localhost:3000/ }; "画面の応答 $([int]$t.TotalMilliseconds) ミリ秒: $($w.Content.Contains('よあけ機関'))"; $v4 = Invoke-RestMethod http://127.0.0.1:3000/api/info; "IPv4でも応答: $($v4.game)" }
+            taskkill /T /F /PID $p.Id | Out-Null; Start-Sleep 2; if (-not $ok) { throw "起動しませんでした($i 回目)" }
+          }
+      - name: start-online.bat で外からつながる
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:NO_OPEN = '1'; $env:YOAKE_NOPAUSE = '1'; $d = "C:\遊び (1)\よあけ 機関"; $env:YOAKE_DATA = "$env:TEMP\online"
+          $p = Start-Process cmd.exe -ArgumentList '/c', 'start-online.bat' -WorkingDirectory $d -RedirectStandardOutput "$env:TEMP\on.txt" -PassThru -NoNewWindow
+          Push-Location $d; node tools/online-check.js 3000; $code = $LASTEXITCODE; Pop-Location
+          (Get-Content "$env:TEMP\on.txt" -Encoding utf8) -replace 'https://[a-z0-9-]+\.trycloudflare\.com', 'https://(伏せ字).trycloudflare.com'
+          $s = Get-AuthenticodeSignature "$d\bin\cloudflared.exe"; "署名: $($s.Status) $($s.SignerCertificate.Subject)"
+          taskkill /T /F /PID $p.Id | Out-Null; Start-Sleep 2; "残った接続役: $(@(Get-Process cloudflared -ErrorAction SilentlyContinue).Count)"; if ($code) { throw '外からつながりませんでした' }
+      - name: 失敗時の案内(ZIPの中から開いた時・Node.jsがない時)
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          $env:YOAKE_NOPAUSE = '1'; New-Item -ItemType Directory -Force C:\only | Out-Null; Copy-Item start.bat C:\only
+          $a = cmd /c "C:\only\start.bat" 2>&1 | Out-String; $a; if ($a -notmatch 'すべて展開') { throw 'ZIPの案内が出ません' }
+          New-Item -ItemType Directory -Force C:\nonode\server | Out-Null; Copy-Item package.json C:\nonode; (Get-Content start.bat -Raw).Replace('%ProgramFiles%', 'C:\none') | Set-Content C:\nonode\start.bat -Encoding ascii -NoNewline; Copy-Item server\launcher.js C:\nonode\server # 案内ページ(docs)は置かず、ブラウザを開かせない
+          $env:PATH = 'C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0'
+          $b = cmd /c "C:\nonode\start.bat" 2>&1 | Out-String; $b; if ($b -notmatch 'Node.js が見つかりません') { throw 'Node.jsの案内が出ません' }
+      - name: 自動テスト
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          cd "C:\遊び (1)\よあけ 機関"; npm run build; npm test; if ($LASTEXITCODE) { throw 'テスト失敗' }

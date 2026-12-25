@@ -1,0 +1,21 @@
+// ボット9体が本物のサーバーに通信でつながり、同じ部屋で遊ぶ。 node tools/bots.js [分]
+import { spawn } from 'node:child_process'; import crypto from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import { join, Client } from './client.js'; import { Bot } from './policy.js'; import { mulberry } from './sim.js'; import { fmt } from '../shared/big.js';
+const MIN = Number(process.argv[2] || 10), ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'), port = 21000 + Math.floor(Math.random() * 9000), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yoake-bots-'));
+const srv = spawn(process.execPath, ['server/launcher.js', '--no-open'], { cwd: ROOT, env: { ...process.env, PORT: port, YOAKE_DATA: dir } }); let serverErr = ''; srv.stderr.on('data', (d) => { serverErr += d; }); await new Promise((r) => srv.stdout.on('data', (d) => String(d).includes('終わる時') && r()));
+const seen = new Map(); let compared = 0, mismatch = 0; const problems = [];
+const watch = (c) => { c.onState = () => { const h = `${c.s.res.ore}|${c.s.res.parts}|${c.s.res.know}|${crypto.createHash('md5').update(JSON.stringify(c.s)).digest('hex')}`, o = seen.get(c.q); if (!o) seen.set(c.q, { h, n: 1 }); else { compared++; if (o.h !== h) mismatch++; o.n++; } if (seen.size > 3000) for (const k of [...seen.keys()].slice(0, 1000)) seen.delete(k); }; };
+const mk = async (m) => { const c = new Client(port); watch(c); await c.open(); const r = await c.ask(m); if (r.t !== 'full') problems.push(r.msg); return c; };
+const cs = [await mk({ t: 'create', name: 'ボット1', code: 'ぼっと' })]; for (let i = 2; i <= 9; i++) cs.push(await mk({ t: 'join', name: 'ボット' + i, code: 'ぼっと' })); console.log(`9体が参加(ポート${port})。${MIN}分間遊びます`);
+const bots = cs.map((_, i) => new Bot(i, mulberry(i + 1))); const t0 = Date.now(); let last = t0, sent = 0, dropped = false, dead = [];
+await new Promise((done) => { const iv = setInterval(async () => {
+  const n = Date.now(), dt = (n - last) / 1000; last = n;
+  cs.forEach((c, i) => { if (!c.s || c.closed) return; const me = c.s.players[c.pid]; if (me) for (const a of bots[i].decide(c.s, c.s.rt, me, n + c.offset, dt)) { const { a: k, ...d } = a; c.act(k, d); sent++; } });
+  if (!dropped && n - t0 > MIN * 30000) { dropped = true; const o = cs[8]; o.kill(); dead.push(o); setTimeout(async () => { cs[8] = await mk({ t: 'resume', token: o.token }); if (cs[8].pid !== o.pid) problems.push('再接続で別人になった'); console.log('  途中で1体を切断し、10秒後に再接続させました'); }, 10000); }
+  if (Math.floor((n - t0) / 60000) !== Math.floor((n - t0 - dt * 1000) / 60000)) { const s = cs[0].s; console.log(`  ${Math.floor((n - t0) / 60000)}分: 鉱石${fmt(s.res.ore)} 部品${fmt(s.res.parts)} 知識${fmt(s.res.know)} 修復${s.sec + 1}-${s.step + 1} | 照合${compared}回 不一致${mismatch}`); }
+  if (n - t0 >= MIN * 60000) { clearInterval(iv); done(); }
+}, 200); });
+await new Promise((r) => setTimeout(r, 1000)); const all = [...cs, ...dead], q = Math.min(...cs.map((c) => c.q)); const res = cs.map((c) => `${c.s.res.ore}|${c.s.res.parts}|${c.s.res.know}`), same = cs.every((c) => c.q === cs[0].q) ? new Set(res).size === 1 : null;
+const x = await join(port, { t: 'join', name: '10人目', code: 'ぼっと' }); const errs = all.reduce((a, c) => a + c.errs.length, 0), bad = all.reduce((a, c) => a + c.nos.filter((m) => ['bad', 'unknown'].includes(m.err)).length, 0), gaps = all.reduce((a, c) => a + c.gaps, 0), soft = all.reduce((a, c) => a + c.nos.length, 0) - bad;
+console.log(`\n結果: 命令${sent}件、最後の配信番号${q}\n  資源量と全状態の照合 ${compared}回 → 不一致 ${mismatch}回${same === null ? '' : `、最終の資源量は${same ? '9体すべて一致' : '不一致'}`}\n  1体目の最終値: 鉱石${fmt(cs[0].s.res.ore)} 部品${fmt(cs[0].s.res.parts)} 知識${fmt(cs[0].s.res.know)}\n  10人目の参加: ${x.reply.code === 'full' ? '満員として拒否' : '拒否されなかった'}\n  エラー: 通信${errs} 不正命令${bad} 配信の抜け${gaps} サーバー${serverErr ? 1 : 0} その他${problems.length}\n  (参考: 先に買われて資源が足りないなど、通常の断り ${soft}件)`); if (serverErr) console.log(serverErr); if (problems.length) console.log(problems);
+srv.kill('SIGTERM'); const ok = !mismatch && !errs && !bad && !gaps && !serverErr && !problems.length && x.reply.code === 'full' && same !== false && compared > 100; console.log(ok ? '合格: エラー0件' : '不合格'); process.exit(ok ? 0 : 1);

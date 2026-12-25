@@ -1,0 +1,17 @@
+{
+  "name": "yoake-kikan",
+  "version": "1.0.0",
+  "private": true,
+  "description": "よあけ機関 - 最大9人の協力型インクリメンタルゲーム",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server/launcher.js",
+    "build": "node tools/build.js",
+    "test": "node --test --test-timeout=120000 --test-reporter=spec",
+    "sim": "node tools/sim.js",
+    "bots": "node tools/bots.js",
+    "test:ui": "node tools/ui-check.js"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
