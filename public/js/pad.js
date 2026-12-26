@@ -6,8 +6,10 @@ const KEY = 'yoake.pad';
 // 位置で番号が付く端末(下=0、右=1)と、文字で番号が付く端末(A=0、B=1)がある。最初にAを押してもらって見分ける
 const POS = { A: 1, B: 0, X: 3, Y: 2, L: 4, R: 5, ZL: 6, ZR: 7, M: 8, P: 9 };
 const LAB = { ...POS, A: 0, B: 1, X: 2, Y: 3 };
-const ASK = [['A', '「掘る・決定」に使うボタン(おすすめはA)'], ['B', '「もどる」に使うボタン(おすすめはB)'], ['X', '「注ぐ」に使うボタン(おすすめはX)'], ['Y', '「特技」に使うボタン(おすすめはY)'], ['L', '「前の画面」に使うボタン(おすすめはL)'], ['R', '「次の画面」に使うボタン(おすすめはR)'], ['P', '「メニュー」に使うボタン(おすすめは+)'], ['M', '「役割」に使うボタン(おすすめは−)'], ['up', 'スティックを「上」にたおす'], ['right', 'スティックを「右」にたおす']];
+const ASK = [['A', '「決定」に使うボタン(おすすめはA)'], ['B', '「もどる」に使うボタン(おすすめはB)'], ['X', '「注ぐ」に使うボタン(おすすめはX)'], ['Y', '「特技」に使うボタン(おすすめはY)'], ['L', '「前の画面」に使うボタン(おすすめはL)'], ['R', '「次の画面」に使うボタン(おすすめはR)'], ['P', '「メニュー」に使うボタン(おすすめは+)'], ['M', '「役割」に使うボタン(おすすめは−)'], ['up', 'スティックを「上」にたおす'], ['right', 'スティックを「右」にたおす']];
 export const PAD_KEYS = [['A', '掘る・決定(長押しで連続)'], ['B', 'もどる'], ['X', '注ぐ(長押しで連続)'], ['Y', '特技'], ['十字・左スティック', '選ぶ'], ['右スティック', '一覧を上下に動かす'], ['L・R', '画面の切り替え'], ['ZL・ZR', 'いつでも掘る'], ['+', 'メニュー'], ['−', '役割をかえる']];
+
+export const PAD_RAFT = [['A', '投げる・引く・決定(長押しで引き続ける)'], ['B', 'もどる'], ['十字・左スティック', '札やボタンを選ぶ'], ['ZL・ZR', 'いつでも投げる・引く'], ['Y', '図鑑'], ['+', 'メニュー']];
 
 export function startPad(G) { // G: main.js が渡す操作の入口
   const prof = store.get(KEY, {}), asked = new Set();
@@ -20,7 +22,7 @@ export function startPad(G) { // G: main.js が渡す操作の入口
 
   // ---- 選んでいる場所(カーソル) ----
   function focus(e) { if (sel === e) return; sel?.classList.remove('padsel'); sel = e || null; if (sel) { sel.classList.add('padsel'); sel.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } cls(document.body, 'padfocus', !!sel); }
-  const box = (e) => e.closest('.modal, .sheet, .panel, .ev, .top, .stop, .talk, .title');
+  const box = (e) => e.closest('.rcards, .rrow, .rtalk, .rtop, .rtip, .rdish, .modal, .sheet, .panel, .ev, .top, .stop, .talk, .title');
   function cands() {
     const q = (r, s = 'button') => [...r.querySelectorAll(s)].filter(shown);
     const m = $('.modal'); if (m) return q(m);
@@ -28,7 +30,7 @@ export function startPad(G) { // G: main.js が渡す操作の入口
     const c = $('.cer:not(.out)'); if (c && q(c).length) return q(c);
     const s = $('#sheet'); if (s?.classList.contains('on') && !s.classList.contains('min')) return q(s);
     const gd = $('#guide'); if (gd) return q(gd);
-    const f = q($('#ev'), '.fuse, .evb'); if (f.length) return f;
+    const f = $('#ev') ? q($('#ev'), '.fuse, .evb') : []; if (f.length) return f;
     return q($('#game')).filter((e) => !e.closest('.nav, .dock') && e.id !== 'btn-pour' && (!e.classList.contains('hint') || e.classList.contains('go')));
   }
   const first = (r) => { const a = [...r.querySelectorAll('button')].filter(shown); return a.find((e) => e.matches('.row.can, .opt')) || a.find((e) => e.matches('.row')) || a[0]; };
@@ -69,7 +71,7 @@ export function startPad(G) { // G: main.js が渡す操作の入口
   // ---- ボタンの登録 ----
   const guess = (p) => (/iP(hone|ad|od)|Mac/.test(navigator.userAgent) ? LAB : POS);
   function calibrate(p, full) { asked.add(p.id); cancel(); focus(null); calib = { id: p.id, full, i: 0, map: {}, ready: false, rest: null }; calib.text = h('b'); calib.sub = h('p.note'); G.modal('コントローラー', [calib.text, calib.sub, h('button.big', { id: 'pad-skip', onclick: () => next(null) }, full ? 'このボタンはとばす' : 'あとで決める')]); calib.el = $('.modal'); draw(); }
-  function draw() { calib.text.textContent = calib.full ? `${calib.i + 1}/${ASK.length} ${ASK[calib.i][1]}` : '「掘る・決定」に使うボタンを、1回押してください'; calib.sub.textContent = calib.full ? 'コントローラーのボタンを押すと、次に進みます。' : 'おすすめはAです。機種によってボタンの番号が違うため、最初に1回だけ確かめます。'; }
+  function draw() { calib.text.textContent = calib.full ? `${calib.i + 1}/${ASK.length} ${ASK[calib.i][1]}` : '「決定」に使うボタンを、1回押してください'; calib.sub.textContent = calib.full ? 'コントローラーのボタンを押すと、次に進みます。' : 'おすすめはAです。機種によってボタンの番号が違うため、最初に1回だけ確かめます。'; }
   function next(v) { // v: {b:番号} か {ax, sign} か null
     const c = calib; if (!c) return;
     if (!c.full) { if (!v) { finish(guess()); return; } const p = pads().find((x) => x.id === c.id); if (p?.mapping === 'standard' && v.b === 1) { finish(POS); return; } if (p?.mapping === 'standard' && v.b === 0) { finish(LAB); return; } c.full = true; $('#pad-skip').textContent = 'このボタンはとばす'; }

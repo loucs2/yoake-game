@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { Room, cleanName } from './engine.js';
+import { Raft } from './raft.js';
 import { Store } from './store.js';
 import { Big } from '../shared/big.js';
 import { MAX_PLAYERS } from '../shared/data.js';
@@ -41,6 +42,7 @@ export const outside = (q) => local(q) && typeof q.headers['cf-connecting-ip'] =
 const short = (b) => { b = Big.of(b); return b.m === 0 ? '0' : Math.round(b.m * 1e6) / 1e6 + 'e' + b.e; };
 const HIDE = new Set(['seed', 'id', 'v', 'last', 'made', 'voteQ', 'voteN', 'evN', 'players', 'createdAt', 'nextEvent', 'lastEvent', 'lastQ', 'expN', 'nextSky', 'lastSky', 'evBag', 'evType', 'talkLog', 'chatN', 'handAt', 'playAt', 'going']);
 export function viewOf(R) { // 全員に送る内容。引き継ぎコードなどの秘密は含めない
+  if (R.view) return R.view();
   const s = R.s, d = {};
   for (const k in s) if (!HIDE.has(k)) d[k] = s[k];
   d.time = Math.floor(s.time);
@@ -64,7 +66,7 @@ export async function startServer({ port = 3000, dataDir = process.env.YOAKE_DAT
     for (const p of Object.values(R.s.players)) tokens.set(p.token, { h, pid: p.id });
     return h;
   };
-  for (const R of store.loadAll((t) => Room.load(t))) add(R);
+  for (const R of store.loadAll((t) => { const s = JSON.parse(t); return s.kind === 'raft' ? Raft.load(s) : Room.load(s); })) add(R);
   if (rooms.size) log(`保存データを読み込みました(部屋 ${rooms.size})`);
   const save = (h) => { try { store.save(h.R.s.id, h.R.save()); h.savedAt = clock(); h.changed = false; } catch (e) { console.error('[保存] 失敗しました。10秒後にもう一度試します:', e.message); h.savedAt = clock(); } };
 
@@ -143,7 +145,7 @@ export async function startServer({ port = 3000, dataDir = process.env.YOAKE_DAT
         if (codes.has(normCode(code))) return fail(c, 'taken', 'その合言葉はもう使われています。別の言葉にしてください');
       } else do code = WORDS[crypto.randomInt(WORDS.length)] + '-' + crypto.randomInt(100, 1000); while (codes.has(normCode(code)));
       if (rooms.size >= 500) return fail(c, 'many', '部屋が多すぎます');
-      const h = add(newRoom(code, now, m.len === 'long' ? 'long' : 'short'));
+      const h = add(newRoom(code, now, m.len === 'long' ? 'long' : 'short', m.game));
       join(c, h, name, now);
     },
     join(c, m, now) {
@@ -166,8 +168,8 @@ export async function startServer({ port = 3000, dataDir = process.env.YOAKE_DAT
       attach(c, e.h, e.pid);
     },
   };
-  function newRoom(code, now, len) {
-    const R = Room.create(crypto.randomBytes(8).toString('hex'), code, now, crypto.randomInt(1, 2 ** 31), len);
+  function newRoom(code, now, len, game) {
+    const R = (game === 'raft' ? Raft : Room).create(crypto.randomBytes(8).toString('hex'), code, now, crypto.randomInt(1, 2 ** 31), len);
     do R.s.inv = Array.from({ length: 6 }, () => ALPHA[crypto.randomInt(ALPHA.length)]).join(''); while (codes.has(normCode(R.s.inv))); // 招待用の短い記号(QRコードに入れる)
     return R;
   }
@@ -204,7 +206,7 @@ export async function startServer({ port = 3000, dataDir = process.env.YOAKE_DAT
         if (m.t === 'a') {
           const h = c.h; h.R.tick(now);
           const r = h.R.act(c.pid, m, now); h.changed = true;
-          if (r.ok && m.a !== 'tap' && m.a !== 'here' && m.a !== 'cool') soon(h);
+          if (r.ok && m.a !== 'tap' && m.a !== 'here' && m.a !== 'cool' && (m.a !== 'pull' || h.R.fx.length)) soon(h);
           if (!r.ok) send(c, { t: 'no', a: typeof m.a === 'string' ? m.a.slice(0, 20) : '', err: r.err });
           return;
         }

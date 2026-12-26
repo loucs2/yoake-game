@@ -23,7 +23,7 @@ if (running && online && !running.public) { console.log('\nよあけ機関は、
   try { srv = await startServer({ port: want, tries: 20 }); } catch (e) { console.error('\n起動できませんでした:', e.message, '\n'); process.exit(1); }
   const u = lanUrls(srv.port), main = u.filter((x) => x.score < 10);
   const line = '='.repeat(58);
-  console.log(`\n${line}\n  よあけ機関  起動しました\n${line}\n`);
+  console.log(`\n${line}\n  よあけいかだ(よあけ機関)  起動しました\n${line}\n`);
   console.log(`  このPCで遊ぶ    : http://localhost:${srv.port}`);
   if (u.length) { console.log(`  スマホで遊ぶ    : ${(main[0] || u[0]).url}   (PCと同じWi-Fiにつないで開く)`); for (const x of (main.length ? main : u).slice(1)) console.log(`    開けない時はこちら: ${x.url}`); } else console.log('  スマホで遊ぶ    : ネットワークにつながっていないため、使えません');
   console.log('\n  終わる時        : この画面で Ctrl+C を押すか、画面を閉じる(自動で保存されます)');

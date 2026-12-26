@@ -6,11 +6,12 @@ import { $, h, icon, set, cls, css, list, hold, toast, copy } from './ui.js';
 import { Scene, HUES, RC } from './scene.js';
 import { sfx, snd, setSnd, wakeAudio } from './audio.js';
 import { qrSvg } from './qr.js';
-import { startPad, PAD_KEYS } from './pad.js';
+import { startPad, PAD_KEYS, PAD_RAFT } from './pad.js';
 import { icon as art } from './art.js';
 import { talkBoard, rod, catchCard, dexGrid } from './chat.js';
 import { FISHES } from '/shared/fish.js';
 import { EV } from './events.js';
+import { startRaft, stopRaft, raftOn, raftFx, raftHowto, render as raftRender, mainAct } from './raft.js';
 import { GUIDES, guideCard, dropGuide, inline, allGuides } from './guide.js';
 import { banner, bump, buzz, coins, confetti, mid, rain, reveal, sparks } from './juice.js';
 
@@ -27,17 +28,19 @@ for (const k of ['pointerdown', 'keydown']) document.addEventListener(k, wakeAud
 
 // ==================== 入口 ====================
 function title(msg = '') {
-  G = null; dropGuide(); document.body.dataset.view = 'title';
+  G = null; stopRaft(); dropGuide(); document.body.dataset.view = 'title';
   const last = net.session(), inv = new URLSearchParams(location.search).get('r') || '';
   const name = h('input', { id: 'name', maxlength: 10, placeholder: '10文字まで', autocomplete: 'nickname', value: store.get('yoake.name', '') || '' });
   const code = h('input', { id: 'code', maxlength: 16, placeholder: '例: ほたる-482', autocomplete: 'off', autocapitalize: 'off' });
   const make = h('input', { id: 'mkcode', maxlength: 16, placeholder: '空欄ならおまかせ', autocomplete: 'off', autocapitalize: 'off' });
   let len = store.get('yoake.len', 'short'); const lens = h('div.lens', { role: 'radiogroup', 'aria-label': '1周の長さ' }, Object.entries(LENGTHS).map(([k, L]) => h('button', { id: 'len-' + k, 'data-k': k, onclick: () => { len = k; store.set('yoake.len', k); pickLen(); } }, h('b', { text: L.name }), h('small', { text: L.desc })))), pickLen = () => [...lens.children].forEach((b) => cls(b, 'on', b.dataset.k === len)); pickLen();
+  let game = 'raft'; const lensL = h('div.lab', {}, h('b', { text: '1周の長さ' }), lens), pickGame = () => { [...games.children].forEach((b) => cls(b, 'on', b.dataset.k === game)); cls(lensL, 'hide', game === 'raft'); };
+  const games = h('div.games', { role: 'radiogroup', 'aria-label': '遊ぶゲーム' }, [['raft', 'いかだで釣り(新しい)', 'だべりながら釣る。約1時間'], ['kikan', '装置を直す(前のゲーム)', '設備を買って増やす']].map(([k, a, b]) => h('button', { id: 'game-' + k, 'data-k': k, onclick: () => { game = k; pickGame(); } }, h('b', { text: a }), h('small', { text: b })))); pickGame();
   const tok = h('input', { id: 'tok', maxlength: 20, placeholder: '12文字のコード', autocomplete: 'off', autocapitalize: 'characters' });
   const err = h('p.err', { id: 'err', role: 'alert', text: msg });
   const go = (m) => { const n = name.value.trim(); if (m.t !== 'resume') { if (!n) { set(err, '先に名前を入れてください'); name.focus(); return; } store.set('yoake.name', n); m.name = n; } set(err, 'つないでいます…'); enter(m); };
   const pane = h('div.pane');
-  const tabs = { join: ['合言葉で入る', () => [inv && h('p.note', { text: '招待リンクから開いています。名前を入れて「入る」を押してください。' }), !inv && h('label', {}, '合言葉', code), h('button.big.pri', { id: 'btn-join', onclick: () => go({ t: 'join', code: inv || code.value }) }, '入る')]], make: ['部屋を作る', () => [h('div.lab', {}, h('b', { text: '1周の長さ' }), lens), h('label', {}, '合言葉を決める', make), h('button.big.pri', { id: 'btn-make', onclick: () => go({ t: 'create', code: make.value, len }) }, '部屋を作る')]], tok: ['引き継ぎ', () => [h('p.note', { text: '別の端末の「メニュー」に出ている引き継ぎコードを入れると、同じデータで続けられます。' }), h('label', {}, '引き継ぎコード', tok), h('button.big.pri', { id: 'btn-tok', onclick: () => go({ t: 'resume', token: tok.value }) }, '引き継ぐ')]] };
+  const tabs = { join: ['合言葉で入る', () => [inv && h('p.note', { text: '招待リンクから開いています。名前を入れて「入る」を押してください。' }), !inv && h('label', {}, '合言葉', code), h('button.big.pri', { id: 'btn-join', onclick: () => go({ t: 'join', code: inv || code.value }) }, '入る')]], make: ['部屋を作る', () => [games, lensL, h('label', {}, '合言葉を決める', make), h('button.big.pri', { id: 'btn-make', onclick: () => go({ t: 'create', code: make.value, len, game }) }, '部屋を作る')]], tok: ['引き継ぎ', () => [h('p.note', { text: '別の端末の「メニュー」に出ている引き継ぎコードを入れると、同じデータで続けられます。' }), h('label', {}, '引き継ぎコード', tok), h('button.big.pri', { id: 'btn-tok', onclick: () => go({ t: 'resume', token: tok.value }) }, '引き継ぐ')]] };
   const bar = h('div.seg', { role: 'tablist' }); let cur = inv ? 'join' : 'make';
   const nameL = h('label', {}, 'あなたの名前', name);
   const show = (k) => { cur = k; [...bar.children].forEach((b) => cls(b, 'on', b.dataset.k === k)); cls(nameL, 'hide', k === 'tok'); pane.replaceChildren(...tabs[k][1]().filter(Boolean)); };
@@ -45,7 +48,7 @@ function title(msg = '') {
   const card = h('div.tcard', {}, last?.token && h('button.big.cont', { id: 'btn-cont', onclick: () => { net.token = last.token; set(err, 'つないでいます…'); enter(null); } }, h('b', { text: 'つづきから' }), h('small', { text: `${last.name} / 合言葉「${last.code}」` })), nameL, bar, pane, err);
   card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') $('.pane .pri', card)?.click(); });
   show(cur);
-  app.replaceChildren(h('main.title', {}, h('div.sky', { 'aria-hidden': 'true' }, h('i.sunrise')), h('header', {}, h('h1', { text: 'よあけ機関' }), h('p.lead', { text: '終わらない夜の底で、止まった装置をみんなで直そう。1人でも、9人まで一緒でも。' })), card));
+  app.replaceChildren(h('main.title', {}, h('div.sky', { 'aria-hidden': 'true' }, h('i.sunrise')), h('header', {}, h('h1', { text: 'よあけいかだ' }), h('p.lead', { text: 'だべりながら釣りをして、朝をめざそう。1人でも、9人まで一緒でも。' })), card));
 }
 
 // ==================== ゲーム画面 ====================
@@ -358,17 +361,17 @@ async function invite() {
 function dex() { modal(`星つり図鑑 ${Object.keys(net.s.dex).length}/${Object.keys(FISHES).length}`, dexGrid()); }
 function games() { const s = net.s; modal('みんなで遊ぶ', [h('p.note', { text: s.un.event ? 'いつでも始められます(1回のあと、90秒休み)。全員の画面で始まります。' : '「装置」を直し進めると、遊べるようになります。' }), h('div.gms', {}, ['meteor', 'mole', 'sync', 'code', 'fuse', 'valve'].map((k) => h('button.big', { id: 'play-' + k, disabled: !s.un.event, onclick: () => { act('play', { k }); close(); go('stage'); } }, GUIDES[k][0])))]); }
 function book() { const s = net.s, n = Object.keys(s.ach).length; modal(`実績帳 ${n}/${ACHS.length}`, [h('p.note', { text: `集めた実績で、全生産+${Math.round(n * ACH_BONUS * 100)}%。夜が変わっても消えません。` }), h('div.achs', {}, ACHS.map((a) => { const v = Math.min(a.goal, s.tot[a.key] || 0), ok = !!s.ach[a.id]; return h('div.ach' + (ok ? '.ok' : ''), {}, h('b', { text: (ok ? '★ ' : '') + a.name }), h('small', { text: a.desc }), h('small.av', { text: ok ? '達成' : `${v.toLocaleString('ja-JP')}/${a.goal.toLocaleString('ja-JP')}` }), h('span.bar', {}, h('i', { style: `width:${(v / a.goal) * 100}%` }))); }))]); }
-function howto() { modal('遊び方', [h('p.note', { text: '基本は「掘る → 設備を買う → 注いで直す」のくり返し。その間に星をつって、だべりましょう。だれも触っていない時は、助手がゆっくり進めます。' }), h('div.gds', {}, allGuides(net.s)), h('p.note', { text: '新しい物は、直し進めると増えていきます。' })]); }
+function howto() { if (raftOn()) { raftHowto(); return; } modal('遊び方', [h('p.note', { text: '基本は「掘る → 設備を買う → 注いで直す」のくり返し。その間に星をつって、だべりましょう。だれも触っていない時は、助手がゆっくり進めます。' }), h('div.gds', {}, allGuides(net.s)), h('p.note', { text: '新しい物は、直し進めると増えていきます。' })]); }
 function padInfo() {
-  modal('コントローラー', [h('p.note', { id: 'pad-status', text: pad.status() }), h('dl.keys', {}, PAD_KEYS.flatMap(([k, t]) => [h('dt', { text: k }), h('dd', { text: t })])), pad.connected() && h('button.big', { id: 'pad-redo', onclick: () => pad.redo() }, 'ボタンを決め直す')]);
+  modal('コントローラー', [h('p.note', { id: 'pad-status', text: pad.status() }), h('dl.keys', {}, (raftOn() ? PAD_RAFT : PAD_KEYS).flatMap(([k, t]) => [h('dt', { text: k }), h('dd', { text: t })])), pad.connected() && h('button.big', { id: 'pad-redo', onclick: () => pad.redo() }, 'ボタンを決め直す')]);
 }
 const TABS = ['stage', 'eq', 'up', 'mech', 'crew'];
 const pad = startPad({ // コントローラーからの入口。動きは指やキーボードと同じ物を使う
-  ready: () => !!(G && net.s && net.me()), myRole: () => net.me()?.role, close, modal, menu, role: roleMenu, skill: doSkill,
-  tap(rep) { if (!rep && (G.rod.pull() || openChest())) return; const e = net.s.event; if (e?.type === 'meteor' && mets.length && net.now() > e.start) { if (!rep) mets[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return; } oneTap(); },
-  stage() { if (mode() === 'phone') go('stage'); },
+  ready: () => !!((G || raftOn()) && net.s && net.me()), myRole: () => net.me()?.role, close, modal, menu, role: () => { if (G) roleMenu(); }, skill: () => { if (G) doSkill(); else $('#btn-dex')?.click(); },
+  tap(rep) { if (raftOn()) { mainAct(rep); return; } if (!rep && (G.rod.pull() || openChest())) return; const e = net.s.event; if (e?.type === 'meteor' && mets.length && net.now() > e.start) { if (!rep) mets[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); return; } oneTap(); },
+  stage() { if (G && mode() === 'phone') go('stage'); },
   panel: () => (G && G.panel[tab]?.getBoundingClientRect().width ? G.panel[tab] : null),
-  turn(d) { const a = TABS.filter((k) => G.nav[k].getBoundingClientRect().width); go(a[(a.indexOf(tab) + d + a.length) % a.length]); },
+  turn(d) { if (!G) return; const a = TABS.filter((k) => G.nav[k].getBoundingClientRect().width); go(a[(a.indexOf(tab) + d + a.length) % a.length]); },
   changed() { if ($('#pad-status')) padInfo(); },
 });
 function menu() {
@@ -381,9 +384,9 @@ function menu() {
 let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
 const fxs = (a) => { for (const f of a) try { FX[f.k]?.(f); } catch (e) { console.error(e); } };
 net.on = {
-  full(fx) { if (!G) { build(); if (location.search) history.replaceState(null, '', location.pathname); } for (const k of RES) delete shown[k]; render(); fxs(fx); },
-  state(_, fx) { if (document.visibilityState === 'visible') later(); if (fx.length) fxs(fx); },
-  status(on) { if (G) cls($('#game'), 'offline', !on); }, left() { title(); },
+  full(fx) { if (net.s.kind === 'raft') { if (!raftOn()) { G = null; startRaft({ menu, invite, modal, close }); if (location.search) history.replaceState(null, '', location.pathname); } else raftRender(); raftFx(fx); return; } if (!G) { build(); if (location.search) history.replaceState(null, '', location.pathname); } for (const k of RES) delete shown[k]; render(); fxs(fx); },
+  state(_, fx) { if (raftOn()) { raftRender(); if (fx.length) raftFx(fx); return; } if (document.visibilityState === 'visible') later(); if (fx.length) fxs(fx); },
+  status(on) { if (G || raftOn()) cls($('#game'), 'offline', !on); }, left() { title(); },
   no(a, err) { if (err === 'short' && a === 'pour') toast('資源が足りません'); else if (err === 'full' && a === 'power') toast('電力が残っていません'); else if (err === 'busy') toast('ほかのことが終わってから試してください'); if (['short', 'busy', 'full', 'wait'].includes(err)) sfx('no'); },
   error(code, msg) { if (code === 'same' && net.asked) { const m = net.asked; modal(msg, [h('p.note', { text: `前に「${m.name}」という名前で遊んだ本人ですか?` }), h('button.big.pri', { id: 'btn-same', onclick: () => { close(); enter({ ...m, same: true }); } }, '本人です(つづきから遊ぶ)'), h('button.big', { id: 'btn-other', onclick: () => { close(); enter({ ...m, same: false }); } }, '別の人です(新しく始める)')]); set($('#err') || h('i'), ''); return; } const e = $('#err'); if (e) set(e, msg); else if (G) toast(msg, 'bad'); else title(msg); },
 };

@@ -2,15 +2,17 @@
   "name": "yoake-kikan",
   "version": "1.0.0",
   "private": true,
-  "description": "よあけ機関 - 最大9人の協力型インクリメンタルゲーム",
+  "description": "よあけいかだ - だべりながら釣りをして朝をめざす、最大9人の協力ゲーム",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server/launcher.js",
     "build": "node tools/build.js",
     "test": "node --test --test-timeout=120000 --test-reporter=spec",
-    "sim": "node tools/sim.js",
-    "bots": "node tools/bots.js",
+    "sim": "node tools/raft-sim.js",
+    "sim:old": "node tools/sim.js",
+    "bots": "node tools/raft-bots.js",
+    "bots:old": "node tools/bots.js",
     "test:ui": "node tools/ui-check.js"
   },
   "dependencies": { "ws": "^8.18.0" }
